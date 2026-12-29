@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build Windows x64 Release
+        shell: cmd
+        run: |
+          Telegram\build\prepare\win.bat skip-release
+          cd Telegram
+          configure.bat x64 -D TDESKTOP_API_ID=${{ secrets.API_ID }} -D TDESKTOP_API_HASH=${{ secrets.API_HASH }}
+          cmake --build ..\out --config Release --target Telegram
+      - name: Package portable
+        shell: pwsh
+        run: |
+          $src = "out/Release"
+          $dst = "portable/IsraelGram"
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Copy-Item "$src/IsraelGram.exe" $dst
+          if (Test-Path "$src/modules") { Copy-Item "$src/modules" $dst -Recurse }
+          New-Item -ItemType File -Force -Path "$dst/TelegramForcePortable" | Out-Null
+          Compress-Archive -Path $dst -DestinationPath "IsraelGram-win64-portable.zip"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            IsraelGram-win64-portable.zip
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build Linux x86_64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ pkg-config libqt5widgets5 qtbase5-dev libqt5svg5-dev libssl-dev
+          cmake -S Telegram -B out -DCMAKE_BUILD_TYPE=Release -DTDESKTOP_API_ID=${{ secrets.API_ID }} -DTDESKTOP_API_HASH=${{ secrets.API_HASH }}
+          cmake --build out --target Telegram -j$(nproc)
+      - name: Package tarball
+        run: |
+          ./Portable/Linux/IsraelGram/make_tarball.sh out/IsraelGram
+          sha256sum IsraelGram-linux-x86_64.tar.gz > IsraelGram-linux-x86_64.tar.gz.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            IsraelGram-linux-x86_64.tar.gz
+            IsraelGram-linux-x86_64.tar.gz.sha256
